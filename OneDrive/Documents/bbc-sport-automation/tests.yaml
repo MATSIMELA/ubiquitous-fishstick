@@ -1,0 +1,89 @@
+# ============================================
+# BBC Sport Automation - Azure Pipeline
+# Author: Jerry Moloi
+# ============================================
+
+trigger:
+  branches:
+    include:
+      - main
+      - development
+
+pool:
+  vmImage: "ubuntu-latest"
+
+variables:
+  NODE_VERSION: "18.x"
+  HEADLESS: "true" # change to false for headed debugging
+  REPORT_FOLDER: "reports"
+
+steps:
+  # ------------------------------
+  #  Checkout repository
+  # ------------------------------
+  - task: Checkout@1
+    displayName: "Checkout source code"
+
+  # ------------------------------
+  #  Setup Node
+  # ------------------------------
+  - task: NodeTool@0
+    displayName: "Install Node.js"
+    inputs:
+      versionSpec: "$(NODE_VERSION)"
+
+  # ------------------------------
+  # Install dependencies
+  # ------------------------------
+  - script: |
+      npm ci
+    displayName: "Install npm dependencies"
+
+  # ------------------------------
+  #  Install Playwright browsers
+  # ------------------------------
+  - script: |
+      npx playwright install --with-deps
+    displayName: "Install Playwright browsers"
+
+  # ------------------------------
+  #  Run Cucumber tests
+  # ------------------------------
+  - script: |
+      echo "Running Cucumber tests..."
+      npx cucumber-js \
+        --require-module ts-node/register \
+        --require ./steps/**/*.ts \
+        --require ./support/**/*.ts \
+        --format json:$(REPORT_FOLDER)/cucumber_report.json
+    env:
+      HEADED: "false" # change to true for debugging in CI
+    displayName: "Run BBC Sport BDD tests"
+
+  # ------------------------------
+  #  Generate HTML report
+  # ------------------------------
+  - script: |
+      node ./support/generate-report.js
+    displayName: "Generate Cucumber HTML report"
+
+  # ------------------------------
+  #  Publish report artifact
+  # ------------------------------
+  - task: PublishBuildArtifacts@1
+    displayName: "Publish test report artifact"
+    inputs:
+      PathtoPublish: "$(REPORT_FOLDER)"
+      ArtifactName: "BBC-Sport-Report"
+      publishLocation: "Container"
+
+  # ------------------------------
+  #  (Optional) Attach Playwright traces/screenshots
+  # ------------------------------
+  - task: PublishBuildArtifacts@1
+    condition: failed()
+    displayName: "Publish screenshots on failure"
+    inputs:
+      PathtoPublish: "screenshots"
+      ArtifactName: "Screenshots"
+      publishLocation: "Container"
